@@ -1,0 +1,234 @@
+//=============================================================================
+// LumenNet.js  联机客户端
+// 登录 / 异世界传送 / 12 个角色（AI 与真人共座）/ 房主开局 / 同图遇见
+//=============================================================================
+/*:
+ * @plugindesc 联机：注册登录、传送、12 座房间、同步
+ * @author Lumenrift
+ *
+ * @param ApiBase
+ * @desc 服务器地址，例如 https://xxx.onrender.com
+ * @default https://lumenrift-server.onrender.com
+ *
+ * @help
+ * 启动游戏先出现登录框，注册后登录即进入传送。
+ */
+(function() {
+    var params = PluginManager.parameters('LumenNet');
+    var API = String(params['ApiBase'] || 'https://lumenrift-server.onrender.com');
+    var WSURL = API.replace(/^http/, 'ws');
+    var TOKEN = localStorage.getItem('lumen_token') || '';
+    var ws = null, mySeat = -1, myBook = '', roomId = 0, isHost = false, roomStarted = false;
+    var remote = {};      // seat -> NetChar
+    var roster = [];
+
+    function post(path, body) {
+        return fetch(API + path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        }).then(function(r) { return r.json(); });
+    }
+
+    // ---------- 登录（只做指引，不写别的） ----------
+    function overlay() {
+        if (document.getElementById('lumen-login')) return;
+        var d = document.createElement('div');
+        d.id = 'lumen-login';
+        d.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#0b0d12;' +
+            'z-index:99999;display:flex;align-items:center;justify-content:center;color:#e8e8ef;font:16px/1.8 "Microsoft YaHei",sans-serif';
+        d.innerHTML =
+            '<div style="width:320px;text-align:center">' +
+            '<div style="font-size:24px;letter-spacing:4px;margin-bottom:6px">LUMENRIFT</div>' +
+            '<div style="color:#8a8fa3;font-size:13px;margin-bottom:22px">先注册一个名字，再登录</div>' +
+            '<input id="ln-user" placeholder="名字" style="width:100%;margin:6px 0;padding:10px;background:#151821;border:1px solid #2a2f3d;color:#e8e8ef;border-radius:4px">' +
+            '<input id="ln-pass" type="password" placeholder="密码" style="width:100%;margin:6px 0;padding:10px;background:#151821;border:1px solid #2a2f3d;color:#e8e8ef;border-radius:4px">' +
+            '<div style="display:flex;gap:8px;margin-top:16px">' +
+            '<button id="ln-reg" style="flex:1;padding:9px;background:#232838;color:#dfe3ff;border:1px solid #353c50;border-radius:4px">注册</button>' +
+            '<button id="ln-login" style="flex:1;padding:9px;background:#3b4a8f;color:#fff;border:0;border-radius:4px">登录</button></div>' +
+            '<div id="ln-msg" style="color:#ff8a8a;margin-top:10px;height:20px;font-size:13px"></div></div>';
+        document.body.appendChild(d);
+        var msg = d.querySelector('#ln-msg');
+        function val(id) { return document.getElementById(id).value; }
+        d.querySelector('#ln-login').onclick = function() {
+            post('/api/login', { username: val('ln-user'), password: val('ln-pass') })
+                .then(function(r) {
+                    if (r.token) { TOKEN = r.token; localStorage.setItem('lumen_token', TOKEN); d.remove(); teleport(); }
+                    else msg.textContent = r.error || '登录失败';
+                }).catch(function() { msg.textContent = '连不上服务器'; });
+        };
+        d.querySelector('#ln-reg').onclick = function() {
+            post('/api/register', { username: val('ln-user'), password: val('ln-pass') })
+                .then(function(r) {
+                    msg.style.color = r.ok ? '#8fe38f' : '#ff8a8a';
+                    msg.textContent = r.ok ? '注册好了，点登录' : (r.error || '注册失败');
+                }).catch(function() { msg.textContent = '连不上服务器'; });
+        };
+    }
+
+    // ---------- 异世界传送 ----------
+    function teleport() {
+        if (document.getElementById('lumen-tp')) return;
+        var d = document.createElement('div');
+        d.id = 'lumen-tp';
+        d.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#0b0d12;z-index:99998;' +
+            'display:flex;align-items:center;justify-content:center;color:#c9cee6;font:16px/2 "Microsoft YaHei",sans-serif;text-align:center';
+        d.innerHTML = '<div><div id="tp-main" style="font-size:18px;letter-spacing:2px">正在传送……</div>' +
+            '<div id="tp-sub" style="color:#6f7690;font-size:13px">寻找灯火最亮的地方</div></div>';
+        document.body.appendChild(d);
+        connect(function() {
+            var main = document.getElementById('tp-main');
+            if (main) main.textContent = '到了';
+            setTimeout(function() { if (d.parentNode) d.remove(); }, 900);
+        });
+    }
+
+    // ---------- 角色 ----------
+    function NetChar(seat, name, book) {
+        Game_CharacterBase.call(this);
+        this.initialize(0);
+        this.characterName = 'Actor' + (Math.floor(seat / 8) + 1);
+        this.characterIndex = seat % 8;
+        this._netSeat = seat;
+        this._netName = name;
+        this._netBook = book;
+    }
+    NetChar.prototype = Object.create(Game_CharacterBase.prototype);
+    NetChar.prototype.constructor = NetChar;
+    NetChar.prototype.update = function() { this.updateMove(); };
+
+    function addRemote(seat, name, book, mapId, x, y) {
+        if (seat === mySeat) return;
+        if (mapId !== $gameMap.mapId()) { removeRemote(seat); return; }
+        var c = remote[seat];
+        if (!c) {
+            c = new NetChar(seat, name, book);
+            remote[seat] = c;
+            if (SceneManager._scene instanceof Scene_Map) addSprite(c);
+        }
+        c.locate(x, y);
+    }
+
+    function removeRemote(seat) {
+        var c = remote[seat];
+        if (!c) return;
+        var sp = SceneManager._scene && SceneManager._scene._spriteset;
+        if (sp) {
+            sp._characterSprites = sp._characterSprites.filter(function(s) { return s._character !== c; });
+            sp.children.slice().forEach(function(ch) {
+                if (ch instanceof Sprite_Character && ch._character === c) sp.removeChild(ch);
+            });
+        }
+        delete remote[seat];
+    }
+
+    function addSprite(ch) {
+        var sp = SceneManager._scene._spriteset;
+        if (!sp) return;
+        var s = new Sprite_Character(ch);
+        sp._characterSprites.push(s);
+        sp.addChild(s);
+    }
+
+    function clearRemote() { Object.keys(remote).forEach(function(k) { removeRemote(Number(k)); }); }
+
+    // ---------- WebSocket ----------
+    function connect(ready) {
+        if (!TOKEN || ws) return;
+        ws = new WebSocket(WSURL + '/?token=' + encodeURIComponent(TOKEN));
+        ws.onopen = function() {
+            if (ready) ready();
+        };
+        ws.onmessage = function(e) {
+            var m;
+            try { m = JSON.parse(e.data); } catch (err) { return; }
+            if (m.t === 'welcome') {
+                roomId = m.roomId; isHost = m.host; roomStarted = m.started;
+                mySeat = m.you.seat; myBook = m.you.book; roster = m.roster || [];
+                if (roomStarted) arrive(m.you);
+            } else if (m.t === 'started') {
+                roomStarted = true;
+                roster = m.roster || roster;
+                var me = roster.filter(function(s) { return s.seat === mySeat; })[0];
+                if (me) arrive(me);
+            } else if (m.t === 'pos') {
+                if (m.mapId === $gameMap.mapId()) addRemote(m.seat, '', '', m.mapId, m.x, m.y);
+            } else if (m.t === 'join') {
+                if (m.seat !== mySeat && m.mapId === $gameMap.mapId()) addRemote(m.seat, m.name, m.book, m.mapId, m.x, m.y);
+                if (isHost) $gameMessage.add('有新的旅人抵达');
+            } else if (m.t === 'leave') {
+                removeRemote(m.seat);
+            } else if (m.t === 'roster') {
+                roster = m.roster || roster;
+                var mine = roster.filter(function(s) { return s.seat === mySeat; })[0];
+                isHost = !!(mine && m.hostId && mine.userId === m.hostId);
+            } else if (m.t === 'battle') {
+                var a = m.a, b = m.b;
+                if (a.seat === mySeat || b.seat === mySeat) {
+                    $gameMessage.add('你与 ' + (a.seat === mySeat ? b.name : a.name) + ' 交手了');
+                }
+            }
+        };
+        ws.onclose = function() { ws = null; setTimeout(function() { connect(null); }, 3000); };
+    }
+
+    function arrive(me) {
+        var tp = document.getElementById('lumen-tp');
+        if (tp && tp.parentNode) tp.remove();
+        if (!me || !me.mapId) return;
+        if ($gamePlayer.mapId && $gamePlayer.mapId() === me.mapId) {
+            $gamePlayer.locate(me.x, me.y);
+        } else {
+            $gamePlayer.reserveTransfer(me.mapId, me.x, me.y, 2, 0);
+        }
+        var r = roster || [];
+        for (var i = 0; i < r.length; i++) {
+            var s = r[i];
+            if (s.mapId) addRemote(s.seat, s.name, s.book, s.mapId, s.x, s.y);
+        }
+    }
+
+    function sendPos(force) {
+        if (!ws || ws.readyState !== 1 || !roomStarted) return;
+        var p = $gamePlayer;
+        if (!force && p._lnx === p.x && p._lny === p.y) return;
+        p._lnx = p.x; p._lny = p.y;
+        ws.send(JSON.stringify({ t: 'move', x: p.x, y: p.y }));
+    }
+
+    function sendStart() {
+        if (ws && ws.readyState === 1 && isHost && !roomStarted) ws.send(JSON.stringify({ t: 'start' }));
+    }
+
+    // ---------- 钩子 ----------
+    var _Scene_Boot_start = Scene_Boot.prototype.start;
+    Scene_Boot.prototype.start = function() {
+        _Scene_Boot_start.call(this);
+        if (!TOKEN) overlay();
+    };
+
+    var _Scene_Map_onMapLoaded = Scene_Map.prototype.onMapLoaded;
+    Scene_Map.prototype.onMapLoaded = function() {
+        _Scene_Map_onMapLoaded.call(this);
+        clearRemote();
+        if (TOKEN) connect(function() {});
+        sendPos(true);
+        if (roomStarted) { /* 已在图里 */ }
+    };
+
+    var _Game_Player_update = Game_Player.prototype.update;
+    Game_Player.prototype.update = function(sceneActive) {
+        _Game_Player_update.call(this, sceneActive);
+        if (this._lnTimer === undefined) this._lnTimer = 0;
+        if (++this._lnTimer >= 8) { this._lnTimer = 0; sendPos(false); }
+    };
+
+    // 房主按 Enter 开局（在地图上、未开局时）
+    var _Scene_Map_update = Scene_Map.prototype.update;
+    Scene_Map.prototype.update = function() {
+        _Scene_Map_update.call(this);
+        if (isHost && !roomStarted && !$gameMessage.isBusy() && Input.isTriggered('ok')) sendStart();
+    };
+
+    window.LumenNet = { connect: connect, sendPos: sendPos, start: sendStart };
+})();

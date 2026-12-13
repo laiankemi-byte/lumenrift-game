@@ -1,0 +1,12 @@
+{
+    "name": "Lumenrift",
+    "main": "index.html",
+    "js-flags": "--expose-gc",
+    "window": {
+        "title": "Lumenrift",
+        "toolbar": false,
+        "width": 816,
+        "height": 624,
+        "icon": "icon/icon.png"
+    }
+}
