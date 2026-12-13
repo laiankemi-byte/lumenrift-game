@@ -54,9 +54,9 @@
         if (sceneClass === Scene_Menu) {
             return _SceneManager_push.call(this, Scene_Item);
         }
-        var banned = [Scene_Save, Scene_Load, Scene_Options, Scene_GameEnd,
-            Scene_Equip, Scene_Skill, Scene_Status, Scene_Formation, Scene_Shop];
-        if (banned.indexOf(sceneClass) >= 0) return;
+        var banned = ['Scene_Save', 'Scene_Load', 'Scene_Options', 'Scene_GameEnd',
+            'Scene_Equip', 'Scene_Skill', 'Scene_Status', 'Scene_Formation', 'Scene_Shop'];
+        if (sceneClass && banned.indexOf(sceneClass.name) >= 0) return;
         _SceneManager_push.call(this, sceneClass);
     };
 
