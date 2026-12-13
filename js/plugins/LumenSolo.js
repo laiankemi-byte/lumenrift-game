@@ -60,19 +60,12 @@
         _SceneManager_push.call(this, sceneClass);
     };
 
-    // 标题界面禁止读档/选项
+    // 标题界面只有「新游戏」
     if (window.DataManager) {
         DataManager.isAnySavefileExists = function() { return false; };
     }
-    var _Scene_Title_createCommandWindow = Scene_Title.prototype.createCommandWindow;
-    Scene_Title.prototype.createCommandWindow = function() {
-        _Scene_Title_createCommandWindow.call(this);
-        this._commandWindow.setHandler('continue', function() {
-            this._commandWindow.activate();
-        });
-        this._commandWindow.setHandler('options', function() {
-            this._commandWindow.activate();
-        });
+    Window_TitleCommand.prototype.makeCommandList = function() {
+        this.addCommand(TextManager.newGame, 'newGame');
     };
 
     // 屏蔽 F5/F12 之类无关按键不处理，保留默认

@@ -53,7 +53,7 @@
         d.querySelector('#ln-login').onclick = function() {
             post('/api/login', { username: val('ln-user'), password: val('ln-pass') })
                 .then(function(r) {
-                    if (r.token) { TOKEN = r.token; localStorage.setItem('lumen_token', TOKEN); d.remove(); teleport(); }
+                    if (r.token) { TOKEN = r.token; localStorage.setItem('lumen_token', TOKEN); d.remove(); teleport(); enterWorld(); }
                     else msg.textContent = r.error || '登录失败';
                 }).catch(function() { msg.textContent = '连不上服务器'; });
         };
@@ -201,6 +201,17 @@
     }
 
     // ---------- 钩子 ----------
+    function enterWorld() {
+        DataManager.setupNewGame();
+        SceneManager.goto(Scene_Map);
+    }
+
+    var _Scene_Title_start = Scene_Title.prototype.start;
+    Scene_Title.prototype.start = function() {
+        _Scene_Title_start.call(this);
+        if (TOKEN) { teleport(); enterWorld(); }
+    };
+
     var _Scene_Boot_start = Scene_Boot.prototype.start;
     Scene_Boot.prototype.start = function() {
         _Scene_Boot_start.call(this);
