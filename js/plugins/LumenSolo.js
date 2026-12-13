@@ -21,8 +21,7 @@
         if (this._actors.length > 1) {
             this._actors = this._actors.slice(0, 1);
         }
-        this._followers.refresh();
-        this._followers._data = [];
+        if (this._followers) { this._followers._data = []; if (this._followers.refresh) this._followers.refresh(); }
     };
 
     // 任何途径加队员都只有第一个生效
@@ -30,7 +29,7 @@
     Game_Party.prototype.addActor = function(actorId) {
         if (this._actors.length >= 1 && this._actors.indexOf(actorId) < 0) return;
         _addActor.call(this, actorId);
-        this._followers.refresh();
+        if (this._followers) { this._followers._data = []; if (this._followers.refresh) this._followers.refresh(); }
     };
 
     // 随从不显示
