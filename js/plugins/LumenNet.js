@@ -145,6 +145,7 @@
             if (m.t === 'welcome') {
                 roomId = m.roomId; isHost = m.host; roomStarted = m.started;
                 mySeat = m.you.seat; myBook = m.you.book; roster = m.roster || [];
+                receiveBook(m.you);
                 arrive(m.you);
             } else if (m.t === 'started') {
                 roomStarted = true;
@@ -162,6 +163,8 @@
                 roster = m.roster || roster;
                 var mine = roster.filter(function(s) { return s.seat === mySeat; })[0];
                 isHost = !!(mine && m.hostId && mine.userId === m.hostId);
+            } else if (m.t === 'died') {
+                if (m.seat === mySeat) loseBook();
             } else if (m.t === 'battle') {
                 var a = m.a, b = m.b;
                 if (a.seat === mySeat || b.seat === mySeat) {
@@ -185,6 +188,23 @@
         for (var i = 0; i < r.length; i++) {
             var s = r[i];
             if (s.mapId) addRemote(s.seat, s.name, s.book, s.mapId, s.x, s.y);
+        }
+    }
+
+    // 收到自己的魔法书：背包里一本，note 记玩家ID与固有魔法
+    function receiveBook(you) {
+        if (!you || !you.bookIndex) return;
+        var id = 11 + you.bookIndex;               // 魔法书道具 id 12..23
+        var item = $dataItems[id];
+        if (!item) return;
+        item.note = '玩家ID：' + (you.userId || '') + '\n固有魔法：' + ((you.skills || []).join('、') || '无');
+        if (!$gameParty.hasItem(item)) $gameParty.gainItem(item, 1);
+    }
+
+    function loseBook() {
+        for (var i = 12; i <= 23; i++) {
+            var it = $dataItems[i];
+            if (it && $gameParty.hasItem(it)) $gameParty.loseItem(it, $gameParty.numItems(it));
         }
     }
 
