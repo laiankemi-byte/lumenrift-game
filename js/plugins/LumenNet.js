@@ -145,7 +145,7 @@
             if (m.t === 'welcome') {
                 roomId = m.roomId; isHost = m.host; roomStarted = m.started;
                 mySeat = m.you.seat; myBook = m.you.book; roster = m.roster || [];
-                if (roomStarted) arrive(m.you);
+                arrive(m.you);
             } else if (m.t === 'started') {
                 roomStarted = true;
                 roster = m.roster || roster;
@@ -189,7 +189,7 @@
     }
 
     function sendPos(force) {
-        if (!ws || ws.readyState !== 1 || !roomStarted) return;
+        if (!ws || ws.readyState !== 1) return;
         var p = $gamePlayer;
         if (!force && p._lnx === p.x && p._lny === p.y) return;
         p._lnx = p.x; p._lny = p.y;
@@ -239,6 +239,17 @@
     Scene_Map.prototype.update = function() {
         _Scene_Map_update.call(this);
         if (isHost && !roomStarted && !$gameMessage.isBusy() && Input.isTriggered('ok')) sendStart();
+    };
+
+    // ---------- 单人 / 背包 10 格 / 只开背包 ----------
+    Game_Party.prototype.maxItems = function() { return 10; };
+    Scene_Map.prototype.callMenu = function() { SceneManager.push(Scene_Item); };
+    var _SceneManager_push = SceneManager.push;
+    SceneManager.push = function(sc) {
+        if (sc && sc.name === 'Scene_Menu') return _SceneManager_push.call(this, Scene_Item);
+        var lock = ['Scene_Save', 'Scene_Load', 'Scene_Options', 'Scene_GameEnd'];
+        if (sc && lock.indexOf(sc.name) >= 0) return;
+        _SceneManager_push.call(this, sc);
     };
 
     window.LumenNet = { connect: connect, sendPos: sendPos, start: sendStart };
