@@ -7,4 +7,6 @@ var $plugins =
 {"name":"WorldTree","status":true,"description":"三层世界（变体/区域/地图）编号换算与跨层传送","parameters":{}}
 ,
 {"name":"LumenNet","status":true,"description":"联机：登录/WebSocket/远端玩家","parameters":{"ApiBase":"https://lumenrift-server.onrender.com"}}
+,
+{"name":"LumenSolo","status":true,"description":"单人队伍/背包10格/只开背包","parameters":{}}
 ];
