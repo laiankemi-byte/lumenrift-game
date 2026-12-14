@@ -170,6 +170,7 @@
         if (!TOKEN || ws) return;
         var welcomed = false;
         ws = new WebSocket(WSURL + '/?token=' + encodeURIComponent(TOKEN));
+        setTimeout(function() { if (!welcomed && ws) { try { ws.close(); } catch (e) {} } }, 10000);
         ws.onopen = function() {
             if (ready) ready();
         };
