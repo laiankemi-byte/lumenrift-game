@@ -30,6 +30,19 @@
         }).then(function(r) { return r.json(); });
     }
 
+    // ---------- 输入框里别让 MV 吞掉退格等按键 ----------
+    (function() {
+        if (!window.Input || !Input._shouldPreventDefault) return;
+        var orig = Input._shouldPreventDefault;
+        Input._shouldPreventDefault = function(keyCode) {
+            var ae = document.activeElement;
+            if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
+                if (keyCode === 8 || keyCode === 46 || keyCode === 13 || keyCode === 9 || keyCode === 37 || keyCode === 39) return false;
+            }
+            return orig.call(this, keyCode);
+        };
+    })();
+
     // ---------- 登录（只做指引，不写别的） ----------
     function overlay() {
         if (document.getElementById('lumen-login')) return;
@@ -49,21 +62,41 @@
             '<div id="ln-msg" style="color:#ff8a8a;margin-top:10px;height:20px;font-size:13px"></div></div>';
         document.body.appendChild(d);
         var msg = d.querySelector('#ln-msg');
+        var userEl = d.querySelector('#ln-user');
+        var passEl = d.querySelector('#ln-pass');
         function val(id) { return document.getElementById(id).value; }
+        function check() {
+            var u = String(val('ln-user') || '').trim();
+            var p = String(val('ln-pass') || '');
+            if (!/^[\u4e00-\u9fa5A-Za-z0-9_]{2,16}$/.test(u)) { msg.textContent = '名字要 2–16 个字，只能用中文、字母、数字、下划线'; return null; }
+            if (p.length < 6) { msg.textContent = '密码至少 6 位'; return null; }
+            return { username: u, password: p };
+        }
         d.querySelector('#ln-login').onclick = function() {
-            post('/api/login', { username: val('ln-user'), password: val('ln-pass') })
+            msg.textContent = '';
+            var data = check();
+            if (!data) return;
+            post('/api/login', data)
                 .then(function(r) {
                     if (r.token) { TOKEN = r.token; localStorage.setItem('lumen_token', TOKEN); d.remove(); teleport(); enterWorld(); }
                     else msg.textContent = r.error || '登录失败';
                 }).catch(function() { msg.textContent = '连不上服务器'; });
         };
         d.querySelector('#ln-reg').onclick = function() {
-            post('/api/register', { username: val('ln-user'), password: val('ln-pass') })
+            msg.textContent = '';
+            var data = check();
+            if (!data) return;
+            post('/api/register', data)
                 .then(function(r) {
                     msg.style.color = r.ok ? '#8fe38f' : '#ff8a8a';
                     msg.textContent = r.ok ? '注册好了，点登录' : (r.error || '注册失败');
                 }).catch(function() { msg.textContent = '连不上服务器'; });
         };
+        [userEl, passEl].forEach(function(el) {
+            el.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') { e.preventDefault(); d.querySelector('#ln-login').click(); }
+            });
+        });
     }
 
     // ---------- 异世界传送 ----------
