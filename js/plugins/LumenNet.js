@@ -159,12 +159,18 @@
                 if (isHost) $gameMessage.add('有新的旅人抵达');
             } else if (m.t === 'leave') {
                 removeRemote(m.seat);
+            } else if (m.t === 'teleport') {
+                if (m.mapId !== $gameMap.mapId()) {
+                    $gamePlayer.reserveTransfer(m.mapId, m.x, m.y, 2, 0);
+                } else {
+                    $gamePlayer.locate(m.x, m.y);
+                }
             } else if (m.t === 'roster') {
                 roster = m.roster || roster;
                 var mine = roster.filter(function(s) { return s.seat === mySeat; })[0];
                 isHost = !!(mine && m.hostId && mine.userId === m.hostId);
             } else if (m.t === 'died') {
-                if (m.seat === mySeat) { loseBook(); showToast('你被淘汰了'); }
+                if (m.seat === mySeat) { loseBook(); showDeathUI(); }
             } else if (m.t === 'battleStart') {
                 openBattleUI(m);
             } else if (m.t === 'choose') {
@@ -296,11 +302,40 @@
         }
     }
 
+    // ---------- 淘汰：观战 / 重新开始 ----------
+    function showDeathUI() {
+        var d = document.getElementById('lumen-dead');
+        if (d) return;
+        d = document.createElement('div');
+        d.id = 'lumen-dead';
+        d.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.86);z-index:99998;' +
+            'display:flex;align-items:center;justify-content:center;color:#e8e8ef;font:14px/1.9 "Microsoft YaHei",sans-serif';
+        var rows = (roster || []).map(function(s) {
+            return '<div>' + s.name + '（' + (s.book || '无书') + '）' +
+                (s.alive ? ' HP ' + s.hp + ' coin ' + s.coins : ' 已淘汰') + '</div>';
+        }).join('');
+        d.innerHTML = '<div style="width:360px;background:#12151d;border:1px solid #2a2f3d;border-radius:6px;padding:20px">' +
+            '<div style="font-size:18px;margin-bottom:8px">你被淘汰了</div>' +
+            '<div style="color:#8a8fa3;font-size:13px;margin-bottom:8px">魔法书已消失，剩下的 coin 留在原地</div>' +
+            '<div style="max-height:160px;overflow:auto;font-size:12px;color:#9aa0b5;margin-bottom:12px">' + rows + '</div>' +
+            '<div style="display:flex;gap:8px">' +
+            '<button id="ld-watch" style="flex:1;padding:8px;background:#232838;color:#dfe3ff;border:1px solid #353c50;border-radius:4px">观战</button>' +
+            '<button id="ld-again" style="flex:1;padding:8px;background:#3b4a8f;color:#fff;border:0;border-radius:4px">重新开始</button></div></div>';
+        document.body.appendChild(d);
+        d.querySelector('#ld-watch').onclick = function() { d.style.display = 'none'; };
+        d.querySelector('#ld-again').onclick = function() {
+            d.remove();
+            if (ws) { try { ws.close(); } catch (e) {} }
+            ws = null;
+            setTimeout(function() { connect(null); }, 800);
+        };
+    }
+
     function closeBattleUI(m) {
         var d = document.getElementById('lumen-battle');
         if (d) d.style.display = 'none';
         battleState = null;
-        if (m && m.dead && m.dead.indexOf(mySeat) >= 0) { loseBook(); showToast('你被淘汰了'); }
+        if (m && m.dead && m.dead.indexOf(mySeat) >= 0) { loseBook(); showDeathUI(); }
         else showToast(m && m.winner === mySeat ? '战斗胜利' : '战斗结束');
     }
 
@@ -368,6 +403,32 @@
         if (sc && lock.indexOf(sc.name) >= 0) return;
         _SceneManager_push.call(this, sc);
     };
+
+    // ---------- 手机触控：屏幕方向键 ----------
+    (function() {
+        var touch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        if (!touch) return;
+        var d = document.createElement('div');
+        d.style.cssText = 'position:fixed;left:0;bottom:0;right:0;height:170px;z-index:99996;pointer-events:none';
+        function mk(dir, label, css) {
+            var b = document.createElement('div');
+            b.textContent = label;
+            b.style.cssText = 'position:absolute;width:56px;height:56px;line-height:56px;text-align:center;' +
+                'background:rgba(30,34,46,.7);color:#cfd4ff;border:1px solid #3a4156;border-radius:8px;' +
+                'pointer-events:auto;user-select:none;font-size:20px;' + css;
+            b.addEventListener('touchstart', function(e) { e.preventDefault(); window.__lumenDir = dir; });
+            b.addEventListener('touchend', function(e) { e.preventDefault(); window.__lumenDir = 0; });
+            d.appendChild(b);
+        }
+        mk(4, '←', 'left:18px;bottom:22px');
+        mk(6, '→', 'left:146px;bottom:22px');
+        mk(8, '↑', 'left:82px;bottom:88px');
+        mk(2, '↓', 'left:82px;bottom:-44px');
+        document.body.appendChild(d);
+        var dir4 = Input.dir4, dir8 = Input.dir8;
+        Input.dir4 = function() { return window.__lumenDir || dir4.call(this); };
+        Input.dir8 = function() { return window.__lumenDir || dir8.call(this); };
+    })();
 
     window.LumenNet = { connect: connect, sendPos: sendPos, start: sendStart };
 })();
