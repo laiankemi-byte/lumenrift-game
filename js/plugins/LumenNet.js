@@ -164,12 +164,15 @@
                 var mine = roster.filter(function(s) { return s.seat === mySeat; })[0];
                 isHost = !!(mine && m.hostId && mine.userId === m.hostId);
             } else if (m.t === 'died') {
-                if (m.seat === mySeat) loseBook();
-            } else if (m.t === 'battle') {
-                var a = m.a, b = m.b;
-                if (a.seat === mySeat || b.seat === mySeat) {
-                    $gameMessage.add('你与 ' + (a.seat === mySeat ? b.name : a.name) + ' 交手了');
-                }
+                if (m.seat === mySeat) { loseBook(); showToast('你被淘汰了'); }
+            } else if (m.t === 'battleStart') {
+                openBattleUI(m);
+            } else if (m.t === 'choose') {
+                updateBattleAsk(m);
+            } else if (m.t === 'battleRound') {
+                battleRoundLog(m);
+            } else if (m.t === 'battleEnd') {
+                closeBattleUI(m);
             }
         };
         ws.onclose = function() { ws = null; setTimeout(function() { connect(null); }, 3000); };
@@ -213,7 +216,101 @@
         var p = $gamePlayer;
         if (!force && p._lnx === p.x && p._lny === p.y) return;
         p._lnx = p.x; p._lny = p.y;
-        ws.send(JSON.stringify({ t: 'move', x: p.x, y: p.y }));
+        ws.send(JSON.stringify({ t: 'move', x: p.x, y: p.y, dir: p.direction() }));
+    }
+
+    // ---------- 战斗界面（HTML 遮罩，只做选择和日志） ----------
+    var battleState = null;
+
+    function ensureBattleUI() {
+        var d = document.getElementById('lumen-battle');
+        if (d) return d;
+        d = document.createElement('div');
+        d.id = 'lumen-battle';
+        d.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.72);' +
+            'z-index:99997;display:none;align-items:center;justify-content:center;color:#e8e8ef;' +
+            'font:14px/1.7 "Microsoft YaHei",sans-serif';
+        d.innerHTML =
+            '<div style="width:560px;background:#12151d;border:1px solid #2a2f3d;border-radius:6px;padding:18px 22px">' +
+            '<div id="lb-foe" style="color:#ffb3b3"></div>' +
+            '<div id="lb-me" style="color:#b3d9ff"></div>' +
+            '<div id="lb-log" style="height:110px;overflow:auto;color:#9aa0b5;margin:10px 0;font-size:13px"></div>' +
+            '<div id="lb-btns" style="display:flex;gap:8px;flex-wrap:wrap"></div>' +
+            '</div>';
+        document.body.appendChild(d);
+        return d;
+    }
+
+    function openBattleUI(m) {
+        battleState = m;
+        var d = ensureBattleUI();
+        d.style.display = 'flex';
+        document.getElementById('lb-log').innerHTML = '';
+        document.getElementById('lb-foe').textContent = '对方：' + m.foe.name + '（' + m.foe.book + '）HP ' + m.foe.hp + ' coin ' + m.foe.coins;
+        document.getElementById('lb-me').textContent = '你：HP ' + m.you.hp + ' coin ' + m.you.coins + ' 炁 ' + m.you.qi;
+        renderBattleButtons(m.skills || []);
+    }
+
+    function renderBattleButtons(skills) {
+        var box = document.getElementById('lb-btns');
+        box.innerHTML = '';
+        function btn(label, fn) {
+            var b = document.createElement('button');
+            b.textContent = label;
+            b.style.cssText = 'padding:7px 14px;background:#232838;color:#dfe3ff;border:1px solid #353c50;border-radius:4px;cursor:pointer';
+            b.onclick = fn;
+            box.appendChild(b);
+        }
+        btn('攻击', function() { sendChoice({ kind: 'attack' }); });
+        btn('化解', function() { sendChoice({ kind: 'defend' }); });
+        (skills || []).forEach(function(sk) {
+            btn(sk.name + '（炁' + sk.qi + '）', function() { sendChoice({ kind: 'skill', skillId: sk.id }); });
+        });
+    }
+
+    function sendChoice(choice) {
+        if (!ws || ws.readyState !== 1 || !battleState) return;
+        ws.send(JSON.stringify({ t: 'choice', round: battleState.round, choice: choice }));
+        var box = document.getElementById('lb-btns');
+        if (box) box.innerHTML = '<span style="color:#6f7690">已选择，等待结算……</span>';
+    }
+
+    function updateBattleAsk(m) {
+        battleState = m;
+        var d = ensureBattleUI();
+        d.style.display = 'flex';
+        document.getElementById('lb-foe').textContent = '对方：' + m.foe.name + '（' + m.foe.book + '）HP ' + m.foe.hp + ' coin ' + m.foe.coins;
+        document.getElementById('lb-me').textContent = '你：HP ' + m.you.hp + ' coin ' + m.you.coins + ' 炁 ' + m.you.qi;
+        renderBattleButtons(m.skills || []);
+    }
+
+    function battleRoundLog(m) {
+        var logEl = document.getElementById('lb-log');
+        if (logEl) {
+            var line = '第 ' + m.round + ' 回合：你 ' + m.actA + ' / 对方 ' + m.actB;
+            var ev = (m.events || []).map(function(e) {
+                return '座' + e.seat + (e.dmg ? (' 受到 ' + e.dmg + '（' + e.res + '，HP ' + e.hp + '）') : '');
+            }).join('；');
+            logEl.innerHTML += '<div>' + line + '</div><div style="color:#c9cee6">' + ev + '</div>';
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+    }
+
+    function closeBattleUI(m) {
+        var d = document.getElementById('lumen-battle');
+        if (d) d.style.display = 'none';
+        battleState = null;
+        if (m && m.dead && m.dead.indexOf(mySeat) >= 0) { loseBook(); showToast('你被淘汰了'); }
+        else showToast(m && m.winner === mySeat ? '战斗胜利' : '战斗结束');
+    }
+
+    function showToast(text) {
+        var t = document.createElement('div');
+        t.style.cssText = 'position:fixed;left:50%;top:14%;transform:translateX(-50%);background:rgba(0,0,0,.78);' +
+            'color:#e8e8ef;padding:8px 18px;border-radius:4px;z-index:99999;font:14px "Microsoft YaHei",sans-serif';
+        t.textContent = text;
+        document.body.appendChild(t);
+        setTimeout(function() { if (t.parentNode) t.parentNode.removeChild(t); }, 1800);
     }
 
     function sendStart() {
