@@ -440,6 +440,15 @@
         if (isHost && !roomStarted && !$gameMessage.isBusy() && Input.isTriggered('ok')) sendStart();
     };
 
+    // MV 的 Bitmap.drawText 在 align 为 undefined 时会抛 CanvasTextAlign（新版 Chrome 更严格），补个默认值
+    (function() {
+        if (!window.Bitmap || !Bitmap.prototype.drawText) return;
+        var orig = Bitmap.prototype.drawText;
+        Bitmap.prototype.drawText = function(text, x, y, maxWidth, lineHeight, align) {
+            return orig.call(this, text, x, y, maxWidth, lineHeight, align || 'left');
+        };
+    })();
+
     // ---------- 背包：只留书，不要分类栏 ----------
     Scene_Item.prototype.create = function() {
         Scene_MenuBase.prototype.create.call(this);
