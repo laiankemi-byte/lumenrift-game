@@ -426,6 +426,36 @@
         if (isHost && !roomStarted && !$gameMessage.isBusy() && Input.isTriggered('ok')) sendStart();
     };
 
+    // ---------- 背包：只留书，不要分类栏 ----------
+    Scene_Item.prototype.create = function() {
+        Scene_MenuBase.prototype.create.call(this);
+        this.createHelpWindow();
+        this._itemWindow = new Window_ItemList(0, this._helpWindow.height, Graphics.boxWidth, Graphics.boxHeight - this._helpWindow.height);
+        this._itemWindow.setHelpWindow(this._helpWindow);
+        this._itemWindow.setHandler('ok', this.onItemOk.bind(this));
+        this._itemWindow.setHandler('cancel', this.popScene.bind(this));
+        this.addWindow(this._itemWindow);
+        this.createActorWindow();
+        this._itemWindow.activate();
+        this._itemWindow.select(0);
+    };
+    var _Scene_Item_onItemOk = Scene_Item.prototype.onItemOk;
+    Scene_Item.prototype.onItemOk = function() {
+        var item = this.item();
+        if (item && item.id >= 12 && item.id <= 23) {
+            var owner = '无主';
+            if (item.note && item.note.indexOf('玩家ID') >= 0) {
+                owner = item.note.split('\n')[0].replace('玩家ID：', '持有者：');
+            }
+            $gameMessage.add(item.name);
+            $gameMessage.add(owner);
+            $gameMessage.add(item.description);
+            this._itemWindow.activate();
+            return;
+        }
+        _Scene_Item_onItemOk.call(this);
+    };
+
     // ---------- 单人 / 背包 10 格 / 只开背包 ----------
     Game_Party.prototype.maxItems = function() { return 10; };
     Scene_Map.prototype.callMenu = function() { SceneManager.push(Scene_Item); };
