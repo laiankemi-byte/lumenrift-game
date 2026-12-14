@@ -168,6 +168,7 @@
     // ---------- WebSocket ----------
     function connect(ready) {
         if (!TOKEN || ws) return;
+        var welcomed = false;
         ws = new WebSocket(WSURL + '/?token=' + encodeURIComponent(TOKEN));
         ws.onopen = function() {
             if (ready) ready();
@@ -176,6 +177,7 @@
             var m;
             try { m = JSON.parse(e.data); } catch (err) { return; }
             if (m.t === 'welcome') {
+                welcomed = true;
                 roomId = m.roomId; isHost = m.host; roomStarted = m.started;
                 mySeat = m.you.seat; myBook = m.you.book; roster = m.roster || [];
                 receiveBook(m.you);
@@ -214,7 +216,18 @@
                 closeBattleUI(m);
             }
         };
-        ws.onclose = function() { ws = null; setTimeout(function() { connect(null); }, 3000); };
+        ws.onclose = function() {
+            ws = null;
+            if (!welcomed) {
+                TOKEN = null;
+                localStorage.removeItem('lumen_token');
+                var tp = document.getElementById('lumen-tp');
+                if (tp && tp.parentNode) tp.remove();
+                overlay();
+                return;
+            }
+            setTimeout(function() { connect(null); }, 3000);
+        };
     }
 
     function arrive(me) {
