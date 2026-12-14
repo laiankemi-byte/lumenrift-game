@@ -454,10 +454,6 @@
     Scene_Item.prototype.create = function() {
         _Scene_Item_create.call(this);
         this._categoryWindow.hide();
-        this._categoryWindow.deactivate();
-        this._categoryWindow.height = 0;
-        this._itemWindow.y = this._helpWindow.height;
-        this._itemWindow.height = Graphics.boxHeight - this._helpWindow.height;
         this._itemWindow.refresh();
         this._itemWindow.activate();
         this._itemWindow.select(0);
