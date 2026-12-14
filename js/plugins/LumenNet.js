@@ -449,19 +449,20 @@
         };
     })();
 
-    // ---------- 背包：只留书，不要分类栏 ----------
+    // ---------- 背包：不要分类栏，书点开能看固有魔法 ----------
+    var _Scene_Item_create = Scene_Item.prototype.create;
     Scene_Item.prototype.create = function() {
-        Scene_MenuBase.prototype.create.call(this);
-        this.createHelpWindow();
-        this._itemWindow = new Window_ItemList(0, this._helpWindow.height, Graphics.boxWidth, Graphics.boxHeight - this._helpWindow.height);
-        this._itemWindow.setHelpWindow(this._helpWindow);
-        this._itemWindow.setHandler('ok', this.onItemOk.bind(this));
-        this._itemWindow.setHandler('cancel', this.popScene.bind(this));
-        this.addWindow(this._itemWindow);
-        this.createActorWindow();
+        _Scene_Item_create.call(this);
+        this._categoryWindow.hide();
+        this._categoryWindow.deactivate();
+        this._categoryWindow.height = 0;
+        this._itemWindow.y = this._helpWindow.height;
+        this._itemWindow.height = Graphics.boxHeight - this._helpWindow.height;
+        this._itemWindow.refresh();
         this._itemWindow.activate();
         this._itemWindow.select(0);
     };
+    Scene_Item.prototype.onItemCancel = function() { this.popScene(); };
     var _Scene_Item_onItemOk = Scene_Item.prototype.onItemOk;
     Scene_Item.prototype.onItemOk = function() {
         var item = this.item();
@@ -478,7 +479,6 @@
         }
         _Scene_Item_onItemOk.call(this);
     };
-
     // ---------- 单人 / 背包 10 格 / 只开背包 ----------
     Game_Party.prototype.maxItems = function() { return 10; };
     Scene_Map.prototype.callMenu = function() { SceneManager.push(Scene_Item); };
